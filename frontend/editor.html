@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <title>Project Studio</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="styles/editor.css">
+
+</head>
+
+<body>
+
+
+
+    <div class="app-container">
+
+       
+
+        <div class="sidebar">
+
+            <div class="sidebar-header">
+
+                <button class="btn-back" onclick="window.location.href='dashboard.html'" style="border-radius: 5px; padding: 5px; cursor: pointer;" >Go Back</button>
+
+                <button class="btn-icon" onclick="addSection()" title="Add Slide" style="background-color: #2563eb; color: white; font-weight: 700;">+ Add slide </button>
+
+            </div>
+
+            <div id="slideSidebar" class="sidebar-content">
+
+                <p style="color:#94a3b8; text-align:center; font-size:0.85rem; margin-top:20px;">No sections yet</p>
+
+            </div>
+
+        </div>
+
+
+
+        <div class="main-area">
+
+           
+
+            <div class="top-bar">
+
+                <h3 style="margin:0" id="headerTitle">Project Studio</h3>
+
+                <div id="saveStatus" style="color:#10b981; font-size:0.85rem; opacity:0; transition:0.5s">✓ Saved</div>
+
+            </div>
+
+
+
+            <div class="config-bar">
+
+                <div style="flex:2"><input id="topicInput" placeholder="Topic..." onblur="autoSave()" style="width:100%"></div>
+
+                <div style="flex:1"><select id="docType" onchange="autoSave()"><option value="Document">Document</option><option value="Presentation">Presentation</option></select></div>
+
+                <button id="regenBtn" class="btn btn-secondary" onclick="confirmAndGenerate()"><span>Regenerate All</span><div class="spinner" style="border-color:#ccc; border-top-color:#333"></div></button>
+
+            </div>
+
+
+
+            <div class="editor-scroll">
+
+                <div id="resultArea" class="editor-content">
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <div id="wizard" class="wizard-overlay hidden">
+
+        <div class="wizard-box">
+
+            <h1 style="margin-bottom:10px;">Let's Create.</h1>
+
+            <p style="color:#64748b; margin-bottom:30px;">What do you want to build today?</p>
+
+           
+
+            <div style="text-align:left; background:#f8fafc; padding:30px; border-radius:12px; border:1px solid #e2e8f0;">
+
+               
+
+                <div id="wizardStep1">
+
+                    <label>Topic</label>
+
+                    <input id="wizardTopic" style="width:100%; margin-bottom:15px; padding:12px;" placeholder="e.g. Marketing Strategy">
+
+                    <div style="display:flex; gap:15px; margin-bottom:15px;">
+
+                        <div style="flex:1"><label>Type</label><select id="wizardType" style="width:100%; padding:12px;"><option value="Document">Word Document</option><option value="Presentation">PowerPoint</option></select></div>
+
+                        <div style="width:100px"><label>Sections</label><input id="wizardCount" type="number" value="5" style="width:100%; padding:12px;"></div>
+
+                    </div>
+
+                    <button id="wizardStartBtn" class="btn btn-primary" style="width:100%; justify-content:center; padding:12px;" onclick="startWizard()">
+
+                        <span>Generate Outline</span> <div class="spinner"></div>
+
+                    </button>
+
+                </div>
+
+
+
+                <div id="wizardStep2" class="hidden">
+
+                    <label>Refine Outline</label>
+
+                    <div id="wizardOutlineList" style="max-height:200px; overflow-y:auto; margin-bottom:15px;"></div>
+
+                    <div style="display:flex; gap:10px;">
+
+                        <button class="btn btn-secondary" style="flex:1" onclick="document.getElementById('wizardStep2').classList.add('hidden'); document.getElementById('wizardStep1').classList.remove('hidden')">Back</button>
+
+                        <button id="wizardGenBtn" class="btn btn-primary" style="flex:2; justify-content:center;" onclick="finishWizard()">
+
+                            <span>Create Project</span> <div class="spinner"></div>
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <div class="export-bar">
+
+        <button class="btn btn-secondary" onclick="openPreview()">👁️ Preview</button>
+
+        <button id="btnExport" class="btn btn-primary" onclick="exportFile()"><span>Download</span><div class="spinner"></div></button>
+
+    </div>
+
+
+
+    <div id="toast-container"></div>
+
+   
+
+    <div id="previewModal" class="modal-overlay"><div class="modal-content"><div style="padding:15px; border-bottom:1px solid #eee; display:flex; justify-content:space-between;"><h3>Preview</h3><button onclick="document.getElementById('previewModal').style.display='none'" class="btn btn-secondary">✕</button></div><div id="previewBody" style="padding:30px; overflow-y:auto;"></div></div></div>
+
+
+
+    <script>
+
+        const API = "http://127.0.0.1:8000";
+
+        const TOKEN = localStorage.getItem('token');
+
+        if(!TOKEN) window.location.href = "login.html";
+
+
+
+        // --- STATE ---
+
+        const urlParams = new URLSearchParams(window.location.search);
+
+        let PROJECT_ID = urlParams.get('id');
+
+        let sectionsData = [];
+
+        let wizardHeadings = []; // Temp for wizard
+
+
+
+        // --- INIT ---
+
+        if (PROJECT_ID) {
+
+            loadProject();
+
+        } else {
+
+            PROJECT_ID = crypto.randomUUID();
+
+            document.getElementById("wizard").classList.remove("hidden");
+
+        }
+
+
+
+        // --- CORE FUNCTIONS ---
+
+        async function loadProject() {
+
+            try {
+
+                const res = await authFetch(`${API}/project/${PROJECT_ID}`);
+
+                if(!res.ok) throw new Error();
+
+                const data = await res.json();
+
+               
+
+                document.getElementById("topicInput").value = data.topic;
+
+                document.getElementById("docType").value = data.doc_type;
+
+                document.getElementById("headerTitle").innerText = data.topic || "Untitled";
+
+               
+
+                sectionsData = data.sections;
+
+                renderAll();
+
+               
+
+            } catch(e) { showToast("Error loading project", "error"); }
+
+        }
+
+
+
+        // --- WIZARD FLOW ---
+
+        async function startWizard() {
+
+            const topic = document.getElementById("wizardTopic").value;
+
+            if(!topic) return showToast("Enter topic", "error");
+
+           
+
+            setLoading("wizardStartBtn", true);
+
+            try {
+
+                const res = await authFetch(`${API}/generate-outline`, {
+
+                    method: "POST", body: JSON.stringify({
+
+                        topic, doc_type: document.getElementById("wizardType").value,
+
+                        section_count: parseInt(document.getElementById("wizardCount").value)
+
+                    })
+
+                });
+
+                const data = await res.json();
+
+                wizardHeadings = data.titles;
+
+               
+
+                // Show Step 2
+
+                renderWizardOutline();
+
+                document.getElementById("wizardStep1").classList.add("hidden");
+
+                document.getElementById("wizardStep2").classList.remove("hidden");
+
+               
+
+            } catch(e) {
+
+                console.error(e);
+
+                showToast("Failed to get outline", "error");
+
+            }
+
+            finally { setLoading("wizardStartBtn", false); }
+
+        }
+
+
+
+        function renderWizardOutline() {
+
+            const list = document.getElementById("wizardOutlineList");
+
+            if (!list) {
+
+                console.error("Critical Error: 'wizardOutlineList' element not found in HTML.");
+
+                return;
+
+            }
+
+            list.innerHTML = wizardHeadings.map((t,i)=>`
+
+                <div class="outline-item">
+
+                    <input value="${t}" class="title-edit" style="font-size:0.9rem; border:1px solid #eee; padding:8px; border-radius:6px;" onchange="wizardHeadings[${i}]=this.value">
+
+                </div>`).join('');
+
+        }
+
+
+
+        async function finishWizard() {
+
+            // Sync inputs
+
+            document.getElementById("topicInput").value = document.getElementById("wizardTopic").value;
+
+            document.getElementById("docType").value = document.getElementById("wizardType").value;
+
+            document.getElementById("headerTitle").innerText = document.getElementById("wizardTopic").value;
+
+           
+
+            // Close Wizard & Start Gen
+
+            document.getElementById("wizard").classList.add("hidden");
+
+            await confirmAndGenerate(wizardHeadings);
+
+        }
+
+
+
+        // --- GENERATION ---
+
+        async function confirmAndGenerate(titles = null) {
+
+            const btn = document.getElementById(titles ? "wizardGenBtn" : "regenBtn");
+
+            setLoading(btn, true);
+
+           
+
+            // If regenerating existing, grab titles from current sections
+
+            let headings = titles;
+
+            if(!headings) {
+
+                headings = sectionsData.map(s => s.title);
+
+                if(headings.length === 0) {
+
+                    setLoading(btn, false);
+
+                    return showToast("Add sections first!");
+
+                }
+
+            }
+
+
+
+            // Clear Old
+
+            await authFetch(`${API}/project/clear-sections`, { method: "POST", body: JSON.stringify({ project_id: PROJECT_ID }) });
+
+            sectionsData = []; renderAll();
+
+
+
+            // Stream Generation
+
+            for (let i = 0; i < headings.length; i++) {
+
+                try {
+
+                    const res = await authFetch(`${API}/generate-single-section`, {
+
+                        method: "POST", body: JSON.stringify({
+
+                            project_id: PROJECT_ID, topic: document.getElementById("topicInput").value,
+
+                            doc_type: document.getElementById("docType").value,
+
+                            section_title: headings[i], order_index: i, all_headings: headings
+
+                        })
+
+                    });
+
+                    const newSec = await res.json();
+
+                    sectionsData.push(newSec);
+
+                    renderAll();
+
+                   
+
+                    // Scroll to new item
+
+                    const el = document.querySelector(`[data-id='${newSec.id}']`);
+
+                    if(el) el.scrollIntoView({behavior: "smooth", block:"center"});
+
+                   
+
+                } catch(e){}
+
+            }
+
+            setLoading(btn, false);
+
+            showToast("Done!");
+
+        }
+
+
+
+        // --- RENDER SYSTEM ---
+
+        function renderAll() {
+
+            const sidebar = document.getElementById("slideSidebar");
+
+            const main = document.getElementById("resultArea");
+
+           
+
+            sidebar.innerHTML = "";
+
+            main.innerHTML = "";
+
+           
+
+            if(sectionsData.length === 0) {
+
+                sidebar.innerHTML = `<p style="text-align:center; color:#ccc; margin-top:20px; font-size:0.8rem">Empty</p>`;
+
+                main.innerHTML = `<div style="text-align:center; margin-top:50px; color:#94a3b8"><h3>Project is empty</h3><p>Use the + button in sidebar to add sections</p></div>`;
+
+                return;
+
+            }
+
+
+
+            sectionsData.forEach((sec, index) => {
+
+                // Sidebar Thumb
+
+                const thumb = document.createElement("div");
+
+                thumb.className = "slide-thumb";
+
+                thumb.draggable = true;
+
+                thumb.innerHTML = `<div class="thumb-num">${index+1}</div><div class="thumb-title">${sec.title}</div>`;
+
+                thumb.onclick = () => document.getElementById(`box-${sec.id}`).scrollIntoView({behavior:"smooth", block:"start"});
+
+               
+
+                // Drag Events
+
+                thumb.ondragstart = (e) => { e.dataTransfer.setData("idx", index); thumb.classList.add("dragging"); };
+
+                thumb.ondragend = () => thumb.classList.remove("dragging");
+
+                thumb.ondragover = (e) => e.preventDefault();
+
+                thumb.ondrop = (e) => handleDrop(e, index);
+
+               
+
+                sidebar.appendChild(thumb);
+
+
+
+                // Main Editor
+
+                const box = document.createElement("div");
+
+                box.className = "section-box fade-in";
+
+                box.id = `box-${sec.id}`;
+
+                box.setAttribute("data-id", sec.id);
+
+                box.innerHTML = `
+
+                    <div class="box-header">
+
+                        <input class="title-edit" value="${sec.title}" onchange="updateLocalTitle('${sec.id}', this.value)">
+
+                        <div class="box-actions">
+
+                            <button class="action-btn delete" onclick="deleteSection('${sec.id}')" title="Delete">🗑️</button>
+
+                        </div>
+
+                    </div>
+
+                    <div class="box-body">
+
+                        <textarea id="content-${sec.id}" onchange="updateLocalContent('${sec.id}', this.value)" oninput="this.style.height='';this.style.height=this.scrollHeight+'px'">${sec.content}</textarea>
+
+                        <div class="refine-bar">
+
+                            <input class="refine-input" id="refine-${sec.id}" placeholder="Refine this section..."
+
+                                onkeydown="if(event.key==='Enter') refineSection(this.nextElementSibling, '${sec.id}')">
+
+                               
+
+                            <button class="btn btn-primary" style="padding:6px 12px" onclick="refineSection(this, '${sec.id}')">
+
+                                <span>Refine</span>
+
+                                <div class="spinner"></div>
+
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <div class="toolbar">
+
+                        <div class="chip" onclick="like('${sec.id}', this)">👍 <span class="count">${sec.likes}</span></div>
+
+                        <div class="chip" onclick="toggleDrawer('comments-${sec.id}')">💬 Comments</div>
+
+                        <div class="chip" onclick="toggleDrawer('history-${sec.id}')">🕒 History</div>
+
+                    </div>
+
+                    <div id="comments-${sec.id}" class="drawer"><div id="list-${sec.id}"></div><input class="refine-input" style="margin-top:10px" placeholder="Comment..." onkeydown="if(event.key==='Enter') postComment('${sec.id}', this)"></div>
+
+                    <div id="history-${sec.id}" class="drawer"></div>
+
+                `;
+
+                main.appendChild(box);
+
+               
+
+                // Auto resize
+
+                setTimeout(() => {
+
+                    const ta = document.getElementById(`content-${sec.id}`);
+
+                    if(ta) ta.style.height = ta.scrollHeight + 'px';
+
+                }, 0);
+
+
+
+                if(sec.comments) renderComments(sec.id, sec.comments);
+
+                if(sec.history) renderHistory(sec.id, sec.history);
+
+            });
+
+        }
+
+
+
+        // --- DATA HANDLING ---
+
+        async function handleDrop(e, dropIndex) {
+
+            const dragIndex = parseInt(e.dataTransfer.getData("idx"));
+
+            if (dragIndex === dropIndex) return;
+
+            const item = sectionsData.splice(dragIndex, 1)[0];
+
+            sectionsData.splice(dropIndex, 0, item);
+
+            renderAll();
+
+            const ids = sectionsData.map(s => s.id);
+
+            await authFetch(`${API}/project/${PROJECT_ID}/reorder`, { method:"POST", body:JSON.stringify({ section_ids: ids }) });
+
+        }
+
+
+
+        function updateLocalTitle(id, val) { sectionsData.find(s=>s.id===id).title = val; autoSave(); }
+
+        function updateLocalContent(id, val) { sectionsData.find(s=>s.id===id).content = val; }
+
+
+
+        async function deleteSection(id) {
+
+            if(!confirm("Delete?")) return;
+
+            await authFetch(`${API}/section/${id}`, {method:"DELETE"});
+
+            sectionsData = sectionsData.filter(s=>s.id!==id);
+
+            renderAll();
+
+        }
+
+       
+
+        async function addSection() {
+
+            const title = prompt("New Section Title:");
+
+            if(!title) return;
+
+            const res = await authFetch(`${API}/generate-single-section`, {
+
+                method:"POST", body:JSON.stringify({
+
+                    project_id: PROJECT_ID, topic: document.getElementById("topicInput").value,
+
+                    doc_type: document.getElementById("docType").value, section_title: title,
+
+                    order_index: sectionsData.length, all_headings: []
+
+                })
+
+            });
+
+            sectionsData.push(await res.json());
+
+            renderAll();
+
+        }
+
+
+
+        // --- REFINEMENT & SOCIAL ---
+
+        async function refineSection(btn, id) {
+
+            const instr = document.getElementById(`refine-${id}`).value;
+
+            if(!instr) return showToast("Enter instruction", "error");
+
+            setLoading(btn, true);
+
+            try {
+
+                const c = document.getElementById(`content-${id}`);
+
+                const res = await authFetch(`${API}/section/${id}/refine`, { method:"POST", body:JSON.stringify({ current_content: c.value, instruction: instr }) });
+
+                const d = await res.json();
+
+                c.value = d.content;
+
+                updateLocalContent(id, d.content);
+
+                document.getElementById(`refine-${id}`).value = "";
+
+                if(d.history) renderHistory(id, d.history);
+
+               
+
+                // Adjust height
+
+                c.style.height = 'auto';
+
+                c.style.height = c.scrollHeight + 'px';
+
+            } catch(e) { showToast("Failed"); } finally { setLoading(btn, false); }
+
+        }
+
+
+
+        async function like(id, el) { await authFetch(`${API}/section/${id}/like`, {method:"POST"}); const s = sectionsData.find(x=>x.id===id); s.likes++; el.querySelector('.count').innerText = s.likes; }
+
+        async function postComment(id, input) { const val = input.value; if(!val) return; const res = await authFetch(`${API}/section/${id}/comment`, { method:"POST", body:JSON.stringify({text:val})}); const d = await res.json(); renderComments(id, d.comments); input.value=""; }
+
+        function renderComments(id, list) { document.getElementById(`list-${id}`).innerHTML = list.map(c=>`<div class="comment"><b>User:</b> ${c.text}</div>`).join(''); }
+
+        // Add this function to handle the revert action safely
+
+        function revertToHistory(id, encodedContent) {
+
+            // 1. Decode the safe string back to real text
+
+            const content = decodeURIComponent(encodedContent);
+
+           
+
+            // 2. Update the Textarea UI
+
+            const el = document.getElementById(`content-${id}`);
+
+            if (el) {
+
+                el.value = content;
+
+                // Fix height auto-resize
+
+                el.style.height = 'auto';
+
+                el.style.height = el.scrollHeight + 'px';
+
+            }
+
+
+
+            // 3. Update the internal data state (so export works correctly)
+
+            updateLocalContent(id, content);
+
+
+
+            // 4. Feedback
+
+            showToast("Reverted to previous version");
+
+        }
+
+function renderHistory(id, list) {
+
+    document.getElementById(`history-${id}`).innerHTML = list.slice().reverse().map(h => {
+
+        // We encode the content to make it safe to pass inside an HTML attribute
+
+        const safeContent = encodeURIComponent(h.content);
+
+       
+
+        return `
+
+            <div style="border-bottom:1px solid #eee; padding:10px; font-size:0.85rem">
+
+                <div style="font-weight:600; margin-bottom:4px">"${h.instruction}"</div>
+
+                <div style="color:#64748b; font-style:italic; margin-bottom:8px">
+
+                    "${h.content.substring(0, 60)}..."
+
+                </div>
+
+                <a href="#"
+
+                   style="color:var(--primary); text-decoration:none; font-weight:500"
+
+                   onclick="revertToHistory('${id}', '${safeContent}'); return false;">
+
+                   ↺ Revert to this
+
+                </a>
+
+            </div>
+
+        `;
+
+    }).join('');
+
+}
+
+    function toggleDrawer(id) { const el=document.getElementById(id); el.style.display = el.style.display==="block"?"none":"block"; }
+
+
+
+        // --- EXPORT ---
+
+        async function exportFile() {
+
+            const btn = document.getElementById("btnExport"); setLoading(btn, true);
+
+            const fmt = document.getElementById("docType").value === "Document" ? "docx" : "pptx";
+
+            try {
+
+                const res = await authFetch(`${API}/export/${fmt}`, { method:"POST", body:JSON.stringify({ topic: document.getElementById("topicInput").value, sections: sectionsData }) });
+
+                const blob = await res.blob();
+
+                const a = document.createElement("a"); a.href = window.URL.createObjectURL(blob); a.download = `${document.getElementById("topicInput").value}.${fmt}`; a.click();
+
+            } catch(e){ showToast("Export Error"); } finally { setLoading(btn, false); }
+
+        }
+
+function openPreview() {
+
+    document.getElementById("previewModal").style.display = "flex";
+
+   
+
+    // Header
+
+    let h = `<h1 style="text-align:center; margin-bottom: 30px;">${document.getElementById("topicInput").value}</h1>`;
+
+   
+
+    sectionsData.forEach(s => {
+
+        if (document.getElementById("docType").value === "Document") {
+
+            // DOCUMENT MODE: Standard left-aligned paragraphs
+
+            h += `
+
+            <div style="margin-bottom: 20px;">
+
+                <h3 style="color:#334155;">${s.title}</h3>
+
+                <p style="white-space: pre-wrap; text-align: left; line-height: 1.6;">${s.content}</p>
+
+            </div>
+
+            <hr style="border:0; border-top:1px solid #eee; margin:20px 0;">`;
+
+        } else {
+
+            // PRESENTATION MODE: Centered Slide Title, Left-Aligned Content
+
+            h += `
+
+            <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 30px; margin: 20px auto; max-width: 700px; background: white; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+
+                <h2 style="text-align: center; color: #2563eb; margin-top: 0;">${s.title}</h2>
+
+                <ul style="text-align: left; padding-left: 40px; font-size: 1.1rem; line-height: 1.6; color: #334155;">
+
+                    ${s.content.split(/[•\n]/).filter(x => x.trim()).map(x => `<li>${x}</li>`).join('')}
+
+                </ul>
+
+            </div>`;
+
+        }
+
+    });
+
+   
+
+    document.getElementById("previewBody").innerHTML = h;
+
+}
+
+
+
+        // --- UTILS ---
+
+        async function authFetch(url, opt={}) {
+
+            if(!opt.headers) opt.headers={}; opt.headers['Authorization'] = `Bearer ${TOKEN}`;
+
+            if(!opt.headers['Content-Type'] && opt.method!=='GET') opt.headers['Content-Type']='application/json';
+
+            const res = await fetch(url, opt); if(res.status===401) window.location.href="login.html"; return res;
+
+        }
+
+        function showToast(msg, type='success') { const c = document.getElementById('toast-container'); const el = document.createElement('div'); el.className = 'toast show'; el.innerText = msg; c.appendChild(el); setTimeout(() => { el.style.opacity='0'; setTimeout(()=>el.remove(),300)}, 3000); }
+
+        function setLoading(btnId, loading) { const b = typeof btnId==='string'?document.getElementById(btnId):btnId; const s = b.querySelector('.spinner'); const t = b.querySelector('span'); if(loading) { b.disabled=true; if(s)s.style.display='inline-block'; if(t){ b.d=t.innerText; t.innerText='...'; } } else { b.disabled=false; if(s)s.style.display='none'; if(t)t.innerText=b.d; } }
+
+        async function autoSave() { if(!PROJECT_ID) return; await authFetch(`${API}/project/${PROJECT_ID}`, { method:"PUT", body:JSON.stringify({ topic: document.getElementById("topicInput").value, doc_type: document.getElementById("docType").value }) }); document.getElementById("saveStatus").style.opacity=1; setTimeout(()=>document.getElementById("saveStatus").style.opacity=0, 2000); }
+
+    </script>
+
+</body>
+
+</html>

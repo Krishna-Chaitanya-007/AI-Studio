@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign Up - Project Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles/register.css">
+</head>
+<body>
+    <div class="container">
+        
+        <!-- LEFT: MARKETING (Dark) -->
+        <div class="left-side">
+            <div class="grid-bg"></div>
+            <div class="ad-content">
+                <div style="text-transform:uppercase; color:#818cf8; font-weight:700; letter-spacing:1px; margin-bottom:15px; font-size:0.9rem;">Start Free Trial</div>
+                <div class="ad-title">Create better docs, faster.</div>
+                
+                <div class="features">
+                    <div class="feature"><div class="check">✓</div> Generate Outlines Instantly</div>
+                    <div class="feature"><div class="check">✓</div> Export to Word & PowerPoint</div>
+                    <div class="feature"><div class="check">✓</div> AI Content Refinement</div>
+                    <div class="feature"><div class="check">✓</div> Version History & Restore</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT: FORM (White) -->
+        <div class="right-side">
+            <div class="form-box">
+                <div class="logo"><span>P</span> Project Studio</div>
+                <h1>Create Account</h1>
+                <p class="sub">Start your 14-day free trial. No credit card needed.</p>
+                
+                <label>Choose Username</label>
+                <input id="username" type="text" placeholder="e.g. creative_lead" onkeydown="if(event.key==='Enter') document.getElementById('password').focus()">
+                
+                <label>Create Password</label>
+                <input id="password" type="password" placeholder="Min 6 characters" onkeydown="if(event.key==='Enter') register()">
+                
+                <button id="regBtn" onclick="register()">Get Started</button>
+                
+                <div style="margin-top:20px; text-align:center; font-size:0.9rem; color:#64748b;">
+                    Already have an account? <a href="login.html" style="color:var(--primary); font-weight:600; text-decoration:none;">Log in</a>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        async function register() {
+            const u = document.getElementById('username').value;
+            const p = document.getElementById('password').value;
+            const btn = document.getElementById('regBtn');
+
+            if(!u || !p) { alert("Please fill in all fields"); return; }
+            
+            btn.innerText = "Creating Account..."; btn.disabled = true;
+
+            try {
+                const res = await fetch('http://127.0.0.1:8000/register', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ username: u, password: p })
+                });
+                
+                if(!res.ok) throw new Error((await res.json()).detail || "Failed");
+                
+                alert("Account created! Redirecting to login...");
+                window.location.href = "login.html";
+            } catch(e) { 
+                alert(e.message); btn.innerText = "Get Started"; btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

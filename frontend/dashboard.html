@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - AI Studio</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles/dashboard.css">
+</head>
+<body>
+
+    <nav class="navbar">
+        <div class="logo">⚡ <span>AI Studio</span></div>
+        <div class="user-menu">
+            <div class="avatar" id="userAvatar">U</div>
+            <button onclick="logout()" class="btn-logout">Sign Out</button>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="sub-header">
+            <div>
+                <h2>My Workspace</h2>
+                <p>Manage your AI-generated documents and presentations.</p>
+            </div>
+            <a href="editor.html" class="btn-new">
+                <span style="font-size:1.2rem; line-height:0">+</span> New Project
+            </a>
+        </div>
+
+        <div id="projectGrid" class="grid">
+            <!-- Skeletons for loading state -->
+            <div class="skeleton"></div>
+            <div class="skeleton"></div>
+            <div class="skeleton"></div>
+        </div>
+    </div>
+
+    <script>
+        const API = "http://127.0.0.1:8000";
+        
+        // --- SAFE NAVIGATION HELPER ---
+        // Fixes "SyntaxError: Failed to set the 'href' property" in preview environments
+        function safeNavigate(url) {
+            try {
+                window.location.href = url;
+            } catch (e) {
+                console.warn("Navigation failed:", e);
+                // Fallback UI for preview environments
+                document.body.innerHTML = `
+                    <div style="display:flex; justify-content:center; align-items:center; height:100vh; flex-direction:column; background:var(--bg-gradient); color:white; text-align:center;">
+                        <h2>Authentication Required</h2>
+                        <p>We couldn't redirect you automatically.</p>
+                        <a href="${url}" style="color:var(--primary); margin-top:20px; text-decoration:none; border:1px solid var(--primary); padding:10px 20px; border-radius:8px;">Go to Login</a>
+                    </div>
+                `;
+            }
+        }
+
+        const TOKEN = localStorage.getItem('token');
+        
+        if(!TOKEN) {
+            safeNavigate("login.html");
+        } else {
+            // Only init app if token exists
+            initApp();
+        }
+
+        function initApp() {
+            // Set Avatar from Token
+            try {
+                const payload = JSON.parse(atob(TOKEN.split('.')[1]));
+                document.getElementById('userAvatar').innerText = payload.sub.charAt(0).toUpperCase();
+            } catch(e){}
+
+            // Load Projects
+            fetch(API + "/projects", { headers: { 'Authorization': `Bearer ${TOKEN}` } })
+                .then(res => { 
+                    if(res.status===401) {
+                        logout();
+                        return null; 
+                    }
+                    return res.json(); 
+                })
+                .then(data => {
+                    if(!data) return; 
+
+                    const grid = document.getElementById("projectGrid");
+                    grid.innerHTML = ""; // Clear skeletons
+                    
+                    if(data.length === 0) {
+                        grid.innerHTML = `
+                            <div class="empty-state">
+                                <span class="empty-icon">✨</span>
+                                <h3>No projects yet</h3>
+                                <p>Ignite your creativity by starting a new project.</p>
+                            </div>`;
+                        return;
+                    }
+
+                    data.reverse().forEach((p, index) => {
+                        const typeClass = p.doc_type === 'Document' ? 'doc' : 'ppt';
+                        const typeLabel = p.doc_type === 'Document' ? 'DOC' : 'SLIDES';
+                        
+                        // Staggered animation effect
+                        const delay = index * 50; 
+                        
+                        grid.innerHTML += `
+                            <div class="card ${typeClass}" 
+                                 style="animation: fadeIn 0.5s ease forwards; animation-delay: ${delay}ms; opacity: 0; transform: translateY(10px);"
+                                 onclick="if(!event.target.closest('.btn-delete')) window.location.href='editor.html?id=${p.id}'">
+                                <div>
+                                    <span class="card-type">${typeLabel}</span>
+                                    <div class="card-title">${p.topic}</div>
+                                </div>
+                                <div class="card-footer">
+                                    <span>#${p.id.substring(0,4)}</span>
+                                    <button class="btn-delete" onclick="deleteProject('${p.id}')" title="Delete Project">🗑️</button>
+                                </div>
+                            </div>
+                        `;
+                    });
+                })
+                .catch(() => {
+                    document.getElementById("projectGrid").innerHTML = "<p style='color: #ef4444; text-align:center; grid-column: 1/-1'>Server offline or unreachable.</p>";
+                });
+        }
+
+        function logout() { 
+            localStorage.removeItem('token'); 
+            safeNavigate("login.html"); 
+        }
+        
+        async function deleteProject(id) {
+            if(confirm("Are you sure you want to delete this project?")) {
+                const card = document.querySelector(`button[onclick="deleteProject('${id}')"]`).closest('.card');
+                card.style.transform = 'scale(0.9) opacity(0)'; // Exit animation
+                setTimeout(async () => {
+                    await fetch(`${API}/project/${id}`, { method: "DELETE", headers: { 'Authorization': `Bearer ${TOKEN}` } });
+                    window.location.reload();
+                }, 200);
+            }
+        }
+    </script>
+    
+    <style>
+        @keyframes fadeIn { to { opacity: 1; transform: translateY(0); } }
+    </style>
+</body>
+</html>
